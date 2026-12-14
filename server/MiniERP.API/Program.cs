@@ -1,19 +1,19 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using MiniERP.Core.Interfaces;
 using MiniERP.Core.Settings;
-using MiniERP.Application.Interfaces;
-using MiniERP.Infrastructure.Services;
 using MiniERP.Infrastructure;
-using MiniERP.Infrastructure.Data;
 using FluentValidation;
 using FluentValidation.AspNetCore;
-using MiniERP.Application.Validators.Productos;
+using MiniERP.Application.Validators.Products;
 using System.Text;
 using MiniERP.API.Filters;
 using System.Security.Claims;
+using MiniERP.Infrastructure.Data;
+using MiniERP.API.Middleware;
+using MediatR;
+using MiniERP.Application.Validators.Categories;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,31 +32,15 @@ var jwtSettingsSection = builder.Configuration.GetSection("JwtSettings");
 var jwtSettings = jwtSettingsSection.Get<JwtSettings>()
     ?? throw new Exception("No se pudo cargar JwtSettings desde appsettings.json.");
 
-builder.Services.Configure<JwtSettings>(jwtSettingsSection);
-builder.Services.AddSingleton(jwtSettings);
-
-// =====================
-// DATABASE
-// =====================
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"))
-);
+builder.Services.Configure<JwtSettings>(
+    builder.Configuration.GetSection("JwtSettings"));
 
 // =====================
 // SERVICES
 // =====================
 
-// Interfaces del Core
-builder.Services.AddScoped<ITokenService, TokenService>();
-// Interfaces del Producto
-builder.Services.AddScoped<IProductService, ProductoService>();
 // Registra TODO Infrastructure (ProductoService, DbContext, etc.)
 builder.Services.AddInfrastructure(builder.Configuration);
-
-builder.Services.AddScoped<ISecurityLogService, SecurityLogService>();
-
-builder.Services.AddScoped<ICategoryService, CategoryService>();
-
 
 // =====================
 // CONTROLLERS
@@ -73,6 +57,9 @@ builder.Services.AddFluentValidationClientsideAdapters();
 // Registro de validadores
 builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<GetProductByIdRequestValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<UpdateProductRequestValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<CreateCategoryRequestValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<UpdateCategoryRequestValidator>();
 
 // =====================
 // AUTH JWT
@@ -93,7 +80,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             RoleClaimType = ClaimTypes.Role
         };
     });
-
 // =====================
 // SWAGGER + JWT
 // =====================
@@ -109,7 +95,7 @@ builder.Services.AddSwaggerGen(c =>
 
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
-        Description = "Agrega: Bearer {tu_token}",
+        Description = "Add: Bearer {token} to authorize",
         Name = "Authorization",
         In = ParameterLocation.Header,
         Type = SecuritySchemeType.ApiKey
@@ -131,6 +117,9 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
+builder.Services.AddMediatR(typeof(MiniERP.Application.Commands.Auth.RegisterAdminCommand).Assembly);
+
+
 var app = builder.Build();
 
 // =====================
@@ -143,6 +132,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+app.UseMiddleware<ExceptionMiddleware>();
 
 // Ruta test
 app.MapGet("/", () => "Hola MiniERP");

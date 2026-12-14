@@ -1,116 +1,122 @@
-using Microsoft.EntityFrameworkCore;
-using MiniERP.Application.DTOs.Categorias;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using MiniERP.Application.Exceptions;
 using MiniERP.Application.Interfaces;
+using MiniERP.Application.Requests.Categories;
+using MiniERP.Application.DTOs.Categories;
 using MiniERP.Core.Entities;
-using MiniERP.Infrastructure.Data;
-using MiniERP.Infrastructure.Migrations;
+using MiniERP.Core.Interfaces;
 
 namespace MiniERP.Infrastructure.Services
 {
     public class CategoryService : ICategoryService
     {
-        private readonly AppDbContext _db;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public CategoryService(AppDbContext db)
+        public CategoryService(IUnitOfWork unitOfWork)
         {
-            _db = db;
-        }
-
-        public async Task<List<CategoryResponse>> GetAllAsync()
-        {
-            return await _db.Categorias
-                .AsNoTracking()
-                .Where(c => c.IsActive)
-                .OrderBy(c => c.Name)
-                .Select(c => new CategoryResponse
-                {
-                    Id = c.Id,
-                    Name = c.Name,
-                    Description = c.Description,
-                    IsActive = c.IsActive,
-                    CreatedAt = c.CreatedAt
-                })
-                .ToListAsync();
-        }
-
-        public async Task<CategoryResponse?> GetByIdAsync(int id)
-        {
-            var categoria = await _db.Categorias
-                .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Id == id && c.IsActive);
-
-            if (categoria == null)
-                return null;
-
-            return new CategoryResponse
-            {
-                Id = categoria.Id,
-                Name = categoria.Name,
-                Description = categoria.Description,
-                IsActive = categoria.IsActive,
-                CreatedAt = categoria.CreatedAt
-            };
+            _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
         }
 
         public async Task<CategoryResponse> CreateAsync(CreateCategoryRequest request)
         {
-            var nombreNormalizado = request.Name.Trim();
+            // Get all active categories to check for duplicate name (case-insensitive)
+            var allCategories = await _unitOfWork.Categories.GetAllAsync();
+            var duplicate = allCategories
+                .Any(c => c.IsActive && 
+                          c.Name.Trim().Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase));
 
-            var exists = await _db.Categorias
-                .AnyAsync(c => c.Name == nombreNormalizado && c.IsActive);
+            if (duplicate)
+                throw new InvalidOperationException($"Category '{request.Name}' already exists.");
 
-            if (exists)
-                throw new InvalidOperationException("Ya existe una categoría con ese nombre.");
-
-            var categoria = new Category
+            var category = new Category
             {
-                Name = nombreNormalizado,
-                Description = request.Description,
+                Name = request.Name.Trim(),
+                Description = request.Description?.Trim(),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
             };
 
-            _db.Categorias.Add(categoria);
-            await _db.SaveChangesAsync();
+            await _unitOfWork.Categories.AddAsync(category);
+            await _unitOfWork.SaveChangesAsync();
 
             return new CategoryResponse
             {
-                Id = categoria.Id,
-                Name = categoria.Name,
-                Description = categoria.Description,
-                IsActive = categoria.IsActive,
-                CreatedAt = categoria.CreatedAt
+                Id = category.Id,
+                Name = category.Name,
+                IsActive = category.IsActive,
+                CreatedAt = category.CreatedAt
             };
+        }
+
+        public async Task<CategoryResponse?> GetByIdAsync(int id)
+        {
+            var category = await _unitOfWork.Categories.GetByIdAsync(id);
+            return category == null 
+                ? null 
+                : new CategoryResponse
+                {
+                    Id = category.Id,
+                    Name = category.Name,
+                    IsActive = category.IsActive,
+                    CreatedAt = category.CreatedAt
+                };
+        }
+
+        public async Task<List<CategoryResponse>> GetAllAsync()
+        {
+            var categories = await _unitOfWork.Categories.GetAllAsync();
+            return categories.Select(c => new CategoryResponse
+            {
+                Id = c.Id,
+                Name = c.Name,
+                IsActive = c.IsActive,
+                CreatedAt = c.CreatedAt
+            }).ToList();
         }
 
         public async Task<bool> UpdateAsync(int id, UpdateCategoryRequest request)
         {
-            var categoria = await _db.Categorias.FindAsync(id);
+            var category = await _unitOfWork.Categories.GetByIdAsync(id);
+            if (category == null)
+                throw new NotFoundException("Category not found.");
 
-            if (categoria == null || !categoria.IsActive)
-                return false;
+            // Check for duplicate name (excluding current category)
+            var allCategories = await _unitOfWork.Categories.GetAllAsync();
+            var duplicate = allCategories
+                .Any(c => c.IsActive && c.Id != id && 
+                          c.Name.Trim().Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase));
 
-            categoria.Name = request.Name.Trim();
-            categoria.Description = request.Description;
-            categoria.IsActive = request.IsActive;
+            if (duplicate)
+                throw new InvalidOperationException($"Category '{request.Name}' already exists.");
 
-            await _db.SaveChangesAsync();
+            category.Name = request.Name.Trim();
+            category.Description = request.Description?.Trim();
+
+            await _unitOfWork.Categories.UpdateAsync(category);
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
 
         public async Task<bool> DeleteAsync(int id)
         {
-            var categoria = await _db.Categorias.FindAsync(id);
-            var tieneProductos = await _db.Products.AnyAsync(p => p.CategoryId == id);
+            var category = await _unitOfWork.Categories.GetByIdAsync(id);
+            if (category == null)
+                throw new NotFoundException("Category not found.");
 
-            if (categoria == null || !categoria.IsActive)
-                return false;
-            if (tieneProductos)
-                throw new InvalidOperationException("No se puede eliminar la categoría porque tiene productos asociados.");
-            // 🔐 Soft delete
-            categoria.IsActive = false;
-            await _db.SaveChangesAsync();
+            // Validación de negocio: no eliminar si tiene productos activos vinculados
+            var allProducts = await _unitOfWork.Products.GetAllAsync();
+            var hasProducts = allProducts.Any(p => p.CategoryId == id && p.IsActive);
 
+            if (hasProducts)
+                throw new InvalidOperationException("Category has associated products.");
+
+            // Soft Delete unificado
+            category.IsActive = false;
+            await _unitOfWork.Categories.UpdateAsync(category);
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
     }

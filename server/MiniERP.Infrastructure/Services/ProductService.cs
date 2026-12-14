@@ -1,149 +1,72 @@
-using Microsoft.EntityFrameworkCore;
-using MiniERP.Application.DTOs.Productos;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using MiniERP.Application.Interfaces;
+using MiniERP.Application.Requests.Products;
+using MiniERP.Application.DTOs.Products;
+using MiniERP.Application.Exceptions;
 using MiniERP.Core.Entities;
-using MiniERP.Infrastructure.Data;
+using MiniERP.Core.Interfaces;
 
 namespace MiniERP.Infrastructure.Services
 {
-    public class ProductoService : IProductService
+    public class ProductService : IProductService
     {
-        private readonly AppDbContext _db;
-
-        public ProductoService(AppDbContext db)
+        private readonly IUnitOfWork _unitOfWork;
+        public ProductService(IUnitOfWork unitOfWork)
         {
-            _db = db;
+            _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
         }
 
-        // 📦 Obtener todos los productos activos
-        public async Task<List<ProductResponse>> GetAllAsync()
+        public async Task<ProductResponse> CreateAsync(CreateProductRequest request)
         {
-            return await _db.Products
-                .AsNoTracking()
-                .Where(p => p.IsActive)
-                .Include(p => p.Category)
-                .Select(p => new ProductResponse
-                {
-                    Id = p.Id,
-                    Name = p.Name,
-                    Description = p.Description,
-                    Price = p.Price,
-                    Stock = p.Stock,
-                    CategoryId = p.CategoryId,
-                    CategoryName = p.Category!.Name,
-                    IsActive = p.IsActive,
-                    CreatedAt = p.CreatedAt
-                })
-                .ToListAsync();
+            var cat = await _unitOfWork.Categories.GetByIdAsync(request.CategoryId);
+            if (cat == null || !cat.IsActive) throw new NotFoundException("Category not found.");
+            var product = new Product { Name = request.Name.Trim(), Description = request.Description?.Trim(), Price = request.Price, Stock = request.Stock, CategoryId = request.CategoryId, IsActive = true, CreatedAt = DateTime.UtcNow };
+            await _unitOfWork.Products.AddAsync(product);
+            await _unitOfWork.SaveChangesAsync();
+            return new ProductResponse { Id = product.Id, Name = product.Name, Price = product.Price, Stock = product.Stock, CategoryId = product.CategoryId };
         }
 
-        // 🔍 Obtener producto por Id
         public async Task<ProductResponse?> GetByIdAsync(int id)
         {
-            var producto = await _db.Products
-                .Include(p => p.Category)
-                .FirstOrDefaultAsync(p => p.Id == id && p.IsActive);
-
-            if (producto == null)
-                return null;
-
-            return new ProductResponse
-            {
-                Id = producto.Id,
-                Name = producto.Name,
-                Description = producto.Description,
-                Price = producto.Price,
-                Stock = producto.Stock,
-                CategoryId = producto.CategoryId,
-                CategoryName = producto.Category!.Name,
-                IsActive = producto.IsActive,
-                CreatedAt = producto.CreatedAt
-            };
+            var p = await _unitOfWork.Products.GetByIdAsync(id);
+            return p == null ? null : new ProductResponse { Id = p.Id, Name = p.Name, Price = p.Price, Stock = p.Stock, CategoryId = p.CategoryId };
         }
 
-        // 🆕 Crear producto
-        public async Task<ProductResponse> CreateAsync(CreateProductoRequest request)
+        public async Task<List<ProductResponse>> GetAllAsync()
         {
-            var category = await _db.Categorias
-                .FirstOrDefaultAsync(c => c.Id == request.CategoryId && c.IsActive);
-
-            if (category is null)
-                throw new InvalidOperationException("La categoría no existe o está inactiva.");
-
-            var producto = new Product
-            {
-                Name = request.Name.Trim(),
-                Description = request.Description,
-                Price = request.Price,
-                Stock = request.Stock,
-                CategoryId = request.CategoryId,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            _db.Products.Add(producto);
-            await _db.SaveChangesAsync();
-
-            return new ProductResponse
-            {
-                Id = producto.Id,
-                Name = producto.Name,
-                Description = producto.Description,
-                Price = producto.Price,
-                Stock = producto.Stock,
-                CategoryId = producto.CategoryId,
-                CategoryName = category.Name,
-                IsActive = producto.IsActive,
-                CreatedAt = producto.CreatedAt
-            };
+            var list = await _unitOfWork.Products.GetAllAsync();
+            return list.Select(p => new ProductResponse { Id = p.Id, Name = p.Name, Price = p.Price, Stock = p.Stock, CategoryId = p.CategoryId }).ToList();
         }
 
-        // ✏️ Actualizar producto
         public async Task<ProductResponse> UpdateAsync(int id, UpdateProductRequest request)
         {
-            var producto = await _db.Products.FindAsync(id);
-
-            if (producto == null || !producto.IsActive)
-                throw new InvalidOperationException("El producto no existe o está inactivo.");
-
-            var category = await _db.Categorias
-                .FirstOrDefaultAsync(c => c.Id == request.CategoryId && c.IsActive);
-
-            if (category == null)
-                throw new InvalidOperationException("La categoría no existe o está inactiva.");
-
-            producto.Name = request.Name.Trim();
-            producto.Description = request.Description;
-            producto.Price = request.Price;
-            producto.Stock = request.Stock;
-            producto.CategoryId = request.CategoryId;
-            producto.IsActive = request.IsActive;
-
-            await _db.SaveChangesAsync();
-
-            return new ProductResponse
+            var p = await _unitOfWork.Products.GetByIdAsync(id);
+            if (p == null) throw new NotFoundException("Product not found.");
+            if (request.CategoryId != p.CategoryId)
             {
-                Id = producto.Id,
-                Name = producto.Name,
-                Description = producto.Description,
-                Price = producto.Price,
-                Stock = producto.Stock,
-                CategoryId = producto.CategoryId,
-                CategoryName = category.Name,
-                IsActive = producto.IsActive,
-                CreatedAt = producto.CreatedAt
-            };
+                var cat = await _unitOfWork.Categories.GetByIdAsync(request.CategoryId);
+                if (cat == null || !cat.IsActive) throw new NotFoundException("Category not found.");
+                p.CategoryId = request.CategoryId;
+            }
+            p.Name = request.Name.Trim();
+            p.Description = request.Description?.Trim();
+            p.Price = request.Price;
+            p.Stock = request.Stock;
+            await _unitOfWork.Products.UpdateAsync(p);
+            await _unitOfWork.SaveChangesAsync();
+            return new ProductResponse { Id = p.Id, Name = p.Name, Price = p.Price, Stock = p.Stock, CategoryId = p.CategoryId };
         }
 
-        // 🗑️ Eliminar producto (soft delete)
         public async Task<bool> DeleteAsync(int id)
         {
-            var producto = await _db.Products.FindAsync(id);
-            if (producto == null || !producto.IsActive)
-                return false;
-
-            producto.IsActive = false;
-            await _db.SaveChangesAsync();
+            var p = await _unitOfWork.Products.GetByIdAsync(id);
+            if (p == null) throw new NotFoundException("Product not found.");
+            p.IsActive = false;
+            await _unitOfWork.Products.UpdateAsync(p);
+            await _unitOfWork.SaveChangesAsync();
             return true;
         }
     }

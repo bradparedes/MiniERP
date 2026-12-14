@@ -14,7 +14,7 @@ namespace MiniERP.Infrastructure.Data
 
         public DbSet<SecurityLog> SecurityLogs => Set<SecurityLog>();
 
-        public DbSet<Category> Categorias => Set<Category>();
+        public DbSet<Category> Categories => Set<Category>();
 
         public DbSet<User> Users => Set<User>();
 
@@ -24,11 +24,19 @@ namespace MiniERP.Infrastructure.Data
 
             modelBuilder.Entity<User>(entity =>
             {
+                entity.ToTable("Users");
                 entity.HasKey(u => u.Id);
 
                 entity.Property(u => u.Email)
                     .IsRequired()
-                    .HasMaxLength(150);
+                    .HasMaxLength(255);
+                
+                entity.Property(u => u.PasswordHash)
+                    .IsRequired();
+
+                entity.Property(u => u.Name)
+                    .IsRequired()
+                    .HasMaxLength(100);
 
                 entity.HasIndex(u => u.Email)
                     .IsUnique();
@@ -37,12 +45,17 @@ namespace MiniERP.Infrastructure.Data
                     .IsRequired();
 
                 entity.Property(u => u.CreatedAt)
+                    .HasColumnType("timestamp with time zone")
+                    .HasDefaultValueSql("NOW()");
+                
+                entity.Property(u => u.UpdatedAt)
+                    .HasColumnType("timestamp with time zone")
                     .HasDefaultValueSql("NOW()");
             });
             
             modelBuilder.Entity<Product>()
                 .HasOne(p => p.Category)
-                .WithMany(c => c.Productos)
+                .WithMany(c => c.Products)
                 .HasForeignKey(p => p.CategoryId)
                 .OnDelete(DeleteBehavior.Restrict);
 
@@ -56,7 +69,7 @@ namespace MiniERP.Infrastructure.Data
 
             modelBuilder.Entity<Category>(entity =>
             {
-                entity.ToTable("Categorias");
+                entity.ToTable("Categories");
 
                 entity.HasKey(c => c.Id);
 
@@ -64,7 +77,7 @@ namespace MiniERP.Infrastructure.Data
                     .IsRequired()
                     .HasMaxLength(100);
 
-                entity.HasMany(c => c.Productos)
+                entity.HasMany(c => c.Products)
                     .WithOne(p => p.Category)
                     .HasForeignKey(p => p.CategoryId)
                     .OnDelete(DeleteBehavior.Restrict);
