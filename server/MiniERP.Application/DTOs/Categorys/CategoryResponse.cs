@@ -1,4 +1,4 @@
-namespace MiniERP.Application.DTOs.Categorias
+namespace MiniERP.Application.DTOs.Categories
 {
     public class CategoryResponse
     {
@@ -7,5 +7,6 @@ namespace MiniERP.Application.DTOs.Categorias
         public string? Description { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }
+        public DateTime? UpdatedAt { get; set; }
     }
 }
