@@ -1,10 +1,11 @@
 namespace MiniERP.Infrastructure.Settings
+
 {
     public class JwtSettings
     {
-        public string SecretKey { get; set; } = "";
-        public string Issuer { get; set; } = "";
-        public string Audience { get; set; } = "";
-        public int DurationInMinutes { get; set; }
+        public string SecretKey { get; set; } = string.Empty;
+        public string Issuer { get; set; } = string.Empty;
+        public string Audience { get; set; } = string.Empty;
+        public int DurationInMinutes { get; set; } = 60;
     }
 }

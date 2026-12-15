@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using MiniERP.Core.Settings;
+using MiniERP.Infrastructure.Settings;
 using MiniERP.Application.Interfaces;
 using MiniERP.Infrastructure.Data;
 using MiniERP.Infrastructure.Services;

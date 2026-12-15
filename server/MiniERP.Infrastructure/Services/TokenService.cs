@@ -2,7 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using Microsoft.IdentityModel.Tokens;
 using MiniERP.Core.Entities;
 using MiniERP.Core.Interfaces;
-using MiniERP.Core.Settings;
+using MiniERP.Infrastructure.Settings;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Configuration;
