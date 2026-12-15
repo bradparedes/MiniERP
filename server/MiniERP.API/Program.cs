@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using MiniERP.Core.Settings;
+using MiniERP.Infrastructure.Settings;
 using MiniERP.Infrastructure;
 using FluentValidation;
 using FluentValidation.AspNetCore;
